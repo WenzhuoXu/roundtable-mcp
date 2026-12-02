@@ -1,0 +1,16 @@
+[project]
+name = "roundtable-mcp"
+version = "0.1.0"
+description = "Group-chat discussions between Claude, GPT (Codex CLI) and Gemini (Antigravity CLI) that end on consensus, exposed as an MCP server"
+requires-python = ">=3.11"
+dependencies = ["mcp>=2.1,<3"]
+
+[project.scripts]
+roundtable = "roundtable.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/roundtable"]
