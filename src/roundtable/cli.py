@@ -32,10 +32,20 @@ async def _run(args: argparse.Namespace) -> int:
     opened = service.open(_text(args.topic), _text(args.goal), _text(args.rules) if args.rules else "", evidence,
                           args.workdir, args.read_dir, "none" if args.no_claude else "headless",
                           _pairs(args.model), _pairs(args.effort), max_minutes=args.max_minutes,
-                          max_turns=args.max_turns, web=not args.no_web)
+                          max_turns=args.max_turns, web=not args.no_web,
+                          reconcile=not args.no_reconcile)
     did = opened["discussion_id"]
     print(f"discussion {did}\ntranscript {opened['transcript']}\n", flush=True)
-    seq = 0
+    return await _follow(service, did, 0)
+
+
+async def _resume(args: argparse.Namespace) -> int:
+    service = Service()
+    service.resume(args.discussion_id)
+    return await _follow(service, args.discussion_id, service.store.last_seq(args.discussion_id))
+
+
+async def _follow(service: Service, did: str, seq: int) -> int:
     while True:
         snap = await service.wait(did, seq, timeout_s=3600)
         for e in service.store.events(did, seq):
@@ -69,6 +79,13 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("list", help="recent discussions")
     show = sub.add_parser("show", help="print a discussion's transcript")
     show.add_argument("discussion_id")
+    res = sub.add_parser("resume", help="restart the engine of an active discussion and follow it")
+    res.add_argument("discussion_id")
+    html = sub.add_parser("html", help="write a discussion as a group-chat web page")
+    html.add_argument("discussion_id")
+    html.add_argument("-o", "--output", help="default: <home>/discussions/<id>/chat.html")
+    html.add_argument("--title")
+    html.add_argument("--fragment", action="store_true", help="omit the <html> skeleton")
     run = sub.add_parser("run", help="open a discussion and follow it to its end")
     run.add_argument("--topic", required=True, help="text, or @file")
     run.add_argument("--goal", required=True, help="text, or @file")
@@ -81,6 +98,7 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument("--max-minutes", type=int, default=60)
     run.add_argument("--max-turns", type=int, default=8)
     run.add_argument("--no-web", action="store_true")
+    run.add_argument("--no-reconcile", action="store_true", help="post each reply as drafted, without the check")
     run.add_argument("--no-claude", action="store_true", help="gpt and gemini only")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -95,8 +113,16 @@ def main(argv: list[str] | None = None) -> None:
     elif args.cmd == "show":
         from .engine import write_transcript
         print(write_transcript(Store(), args.discussion_id).read_text(encoding="utf-8"))
+    elif args.cmd == "html":
+        from .chatview import render
+        from .engine import discussion_dir
+        out = Path(args.output) if args.output else discussion_dir(args.discussion_id) / "chat.html"
+        out.write_text(render(Store(), args.discussion_id, args.title, args.fragment), encoding="utf-8")
+        print(out)
     elif args.cmd == "run":
         sys.exit(asyncio.run(_run(args)))
+    elif args.cmd == "resume":
+        sys.exit(asyncio.run(_resume(args)))
 
 
 if __name__ == "__main__":

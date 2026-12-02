@@ -104,11 +104,20 @@ class Service:
             raise RoundtableError("only seated participants vote; open with claude_seat='host' to hold a seat")
         if stance not in ("agree", "disagree"):
             raise RoundtableError("stance must be 'agree' or 'disagree'")
-        open_now = {p.n for p in self.store.board(did).proposals if not p.superseded}
+        open_now = {p.n for p in self.store.board(did).proposals if p.open}
         if proposal not in open_now:
             raise RoundtableError(f"P{proposal} is not an open proposal (open: {sorted(open_now)})")
         e = self.store.append(did, host, "vote", rationale.strip(), {"proposal": proposal, "stance": stance})
         return {"seq": e.seq}
+
+    def withdraw(self, did: str, reason: str = "") -> dict[str, Any]:
+        self._active(did)
+        host = self._host(did)
+        mine = [p.n for p in self.store.board(did).proposals if p.open and p.author == host] if host else []
+        if not mine:
+            raise RoundtableError("you have no open proposal to withdraw")
+        e = self.store.append(did, host, "withdraw", reason.strip(), {"proposal": mine[-1]})
+        return {"seq": e.seq, "withdrawn": mine[-1]}
 
     # ---- reading -----------------------------------------------------------------------------------------
     def snapshot(self, did: str, after_seq: int = 0) -> dict[str, Any]:

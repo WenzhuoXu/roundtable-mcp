@@ -20,6 +20,8 @@ INSTRUCTIONS = (
     "Roundtable runs a group-chat discussion between three models (claude via Claude Code, gpt via Codex CLI, gemini "
     "via Antigravity CLI) that ends when all of them agree on one written resolution. Use it when a question "
     "deserves independent analysis and cross-examination by different models, not for quick lookups. "
+    "A proposal is adopted only when every seat agrees with it and every other open proposal has been voted on by every "
+    "seat or withdrawn by its author, so no seat's proposal is passed over unread. "
     "Flow: `open_discussion(topic, goal, rules, evidence, workdir)` -> `wait_for_updates(id, until_concluded=true, "
     "timeout_s=1800)` (Claude Code backgrounds a long wait and delivers the result as a task notification) -> read "
     "`result.resolution` and act on it. The topic, goal and rules are fixed once opened; evidence is append-only "
@@ -59,15 +61,17 @@ def _guard(fn):
     "seat and the discussion runs by itself), 'host' (you hold the Claude seat through these tools), or 'none'. "
     "models / efforts: optional per-seat overrides keyed by seat name (claude, gpt, gemini), e.g. "
     "{'gemini': 'gemini-4-neon-high'} / {'gpt': 'high'}. Limits: max_minutes for the whole discussion, max_turns per "
-    "seat, turn_timeout_s for one turn. Returns the discussion id."))
+    "seat, turn_timeout_s for one turn. reconcile (default true): when others post during a seat's turn, the seat "
+    "sees those posts next to its draft and may revise once before it is posted. Returns the discussion id."))
 async def open_discussion(topic: str, goal: str, rules: str = "", evidence: list[dict[str, str]] | None = None,
                           workdir: str | None = None, read_dirs: list[str] | None = None,
                           claude_seat: str = "headless", models: dict[str, str] | None = None,
                           efforts: dict[str, str] | None = None, max_minutes: int = 60, max_turns: int = 8,
-                          turn_timeout_s: int = 1200, web: bool = True) -> dict[str, Any]:
+                          turn_timeout_s: int = 1200, web: bool = True,
+                          reconcile: bool = True) -> dict[str, Any]:
     return _guard(lambda: svc().open(topic, goal, rules, evidence, workdir, read_dirs, claude_seat, models, efforts,
                                      max_minutes=max_minutes, max_turns=max_turns,
-                                     turn_timeout_s=turn_timeout_s, web=web))
+                                     turn_timeout_s=turn_timeout_s, web=web, reconcile=reconcile))
 
 
 @mcp.tool(description=(
@@ -118,6 +122,13 @@ async def propose(discussion_id: str, text: str) -> dict[str, Any]:
     "put your name to the text as written; otherwise disagree and state the exact amendment."))
 async def vote(discussion_id: str, proposal: int, stance: str, rationale: str) -> dict[str, Any]:
     return _guard(lambda: svc().vote(discussion_id, proposal, stance, rationale))
+
+
+@mcp.tool(description=(
+    "Host seat only: withdraw your own open proposal (for example when you now back another one). A proposal "
+    "is adopted only once every other open proposal has been voted on by everyone or withdrawn."))
+async def withdraw_proposal(discussion_id: str, reason: str = "") -> dict[str, Any]:
+    return _guard(lambda: svc().withdraw(discussion_id, reason))
 
 
 @mcp.tool(description=(

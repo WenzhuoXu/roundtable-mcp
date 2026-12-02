@@ -47,7 +47,7 @@ CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events
   BEGIN SELECT RAISE(ABORT, 'the event log is append-only'); END;
 """
 
-# kinds: message | evidence | proposal | vote | system
+# kinds: message | evidence | proposal | vote | withdraw | system
 ACTIVE = "active"
 FINAL_STATUSES = ("consensus", "partial_consensus", "unresolved", "stopped", "failed")
 
@@ -89,7 +89,18 @@ class Proposal:
     author: str
     text: str
     seq: int
-    superseded: bool = False
+    superseded: bool = False   # its author posted a newer proposal
+    withdrawn: bool = False    # its author took it back
+    yielded: bool = False      # its author voted agree on a later open proposal (written with this one in view)
+
+    @property
+    def open(self) -> bool:
+        return not (self.superseded or self.withdrawn or self.yielded)
+
+    @property
+    def state(self) -> str:
+        return ("withdrawn" if self.withdrawn else "superseded" if self.superseded
+                else "yielded" if self.yielded else "open")
     votes: dict[str, tuple[str, str]] = field(default_factory=dict)  # seat -> (stance, rationale)
 
 
@@ -213,10 +224,17 @@ class Store:
                     if p.author == e.author:
                         p.superseded = True
                 proposals[e.meta["n"]] = Proposal(e.meta["n"], e.author, e.body, e.seq)
+            elif e.kind == "withdraw":
+                p = proposals.get(e.meta.get("proposal"))
+                if p is not None and p.author == e.author:
+                    p.withdrawn = True
             elif e.kind == "vote":
                 p = proposals.get(e.meta.get("proposal"))
                 if p is not None:
                     p.votes[e.author] = (e.meta.get("stance", ""), e.body)
             elif e.kind == "message":
                 messages_by[e.author] = messages_by.get(e.author, 0) + 1
-        return Board(evidence, sorted(proposals.values(), key=lambda p: p.n), messages_by)
+        ordered = sorted(proposals.values(), key=lambda p: p.n)
+        for p in reversed(ordered):  # newest first, so a later proposal's own state is settled before it is used
+            p.yielded = any(q.n > p.n and q.open and q.votes.get(p.author, ("", ""))[0] == "agree" for q in ordered)
+        return Board(evidence, ordered, messages_by)

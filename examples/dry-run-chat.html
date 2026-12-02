@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>body{margin:0}</style>
+</head>
+<body>
+<title>Roundtable Dry Run</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column. Charter pinned at the top as the fixed frame of the discussion, then the room as a
+   chat thread grouped by turn; proposals are the only full cards, because they are what gets voted on. */
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --ink: #1b2130; --muted: #5d6679; --line: #dfe3ea; --chip: #eceff4;
+  --claude: #b4552d; --gpt: #0d7a68; --gemini: #3f5bd8; --convener: #5d6679; --room: #8a92a3;
+  --agree: #17794a; --agree-bg: #e2f3ea; --disagree: #b3352f; --disagree-bg: #fbe6e4;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: Inter, "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12151c; --surface: #1a1e28; --ink: #e6e9f0; --muted: #9aa3b5; --line: #2b3140; --chip: #242a37;
+  --claude: #e58a5f; --gpt: #3fc2aa; --gemini: #8ba0ff; --convener: #9aa3b5; --room: #7a8396;
+  --agree: #5fd198; --agree-bg: #16352a; --disagree: #f08a82; --disagree-bg: #3d1f1e; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #12151c; --surface: #1a1e28; --ink: #e6e9f0; --muted: #9aa3b5; --line: #2b3140; --chip: #242a37;
+  --claude: #e58a5f; --gpt: #3fc2aa; --gemini: #8ba0ff; --convener: #9aa3b5; --room: #7a8396;
+  --agree: #5fd198; --agree-bg: #16352a; --disagree: #f08a82; --disagree-bg: #3d1f1e; color-scheme: dark }
+
+body { background: var(--bg); color: var(--ink); font: 15px/1.6 var(--font-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 56px; }
+.page { max-width: 780px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+h1 { font: 600 26px/1.2 var(--font-display); margin: 0; text-wrap: balance; }
+h2 { font: 600 12px/1 var(--font-body); letter-spacing: .09em; text-transform: uppercase; color: var(--muted); margin: 0; }
+p { margin: 0; }
+code { font: 0.86em var(--font-mono); background: var(--chip); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+.mono { font-family: var(--font-mono); font-size: 12.5px; overflow-wrap: anywhere; }
+
+.top { display: flex; flex-direction: column; gap: 12px; }
+.meta { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; color: var(--muted); font-size: 13px;
+  font-variant-numeric: tabular-nums; }
+.status { font: 600 12px/1 var(--font-body); letter-spacing: .06em; text-transform: uppercase; padding: 6px 10px;
+  border-radius: 999px; background: var(--chip); color: var(--ink); }
+.status.consensus, .status.partial_consensus { background: var(--agree-bg); color: var(--agree); }
+.status.unresolved, .status.failed, .status.stopped { background: var(--disagree-bg); color: var(--disagree); }
+
+.charter { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px;
+  display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px 14px; }
+.charter dt { font: 600 12px/1.9 var(--font-body); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.charter dd { margin: 0; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 520px) { .charter { grid-template-columns: minmax(0, 1fr); gap: 2px; } .charter dd { margin-bottom: 10px; } }
+
+.seats { display: flex; flex-wrap: wrap; gap: 8px; }
+.seat { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 999px; padding: 4px 12px 4px 4px; font-size: 13px; }
+.seat small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.avatar { width: 30px; height: 30px; flex: none; border-radius: 50%; display: grid; place-items: center;
+  font: 600 13px/1 var(--font-display); color: var(--surface); background: var(--who, var(--room)); }
+.seat .avatar { width: 24px; height: 24px; font-size: 11px; }
+
+.thread { display: flex; flex-direction: column; gap: 18px; }
+.turn { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 12px; }
+.turn-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.who { display: flex; align-items: baseline; gap: 10px; }
+.who b { font: 600 14px/1.3 var(--font-display); color: var(--who); }
+.who time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.bubble { background: var(--surface); border: 1px solid var(--line); border-radius: 4px 12px 12px 12px;
+  padding: 12px 15px; display: flex; flex-direction: column; gap: 10px; overflow-wrap: anywhere; }
+.bubble ul, .bubble ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.attach { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; font-size: 13px;
+  border-left: 2px solid var(--who); padding: 2px 0 2px 10px; }
+.attach .tag { font: 600 12px/1.7 var(--font-mono); color: var(--who); }
+.attach .desc { grid-column: 2; color: var(--muted); }
+.proposal { background: var(--surface); border: 1.5px solid var(--who); border-radius: 10px; padding: 14px 16px;
+  display: flex; flex-direction: column; gap: 10px; overflow-wrap: anywhere; }
+.proposal header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.proposal header b { font: 600 14px/1 var(--font-display); }
+.pill { font: 600 11px/1 var(--font-body); letter-spacing: .06em; text-transform: uppercase; padding: 4px 8px;
+  border-radius: 999px; background: var(--chip); color: var(--muted); white-space: nowrap; }
+.pill.adopted, .pill.agree { background: var(--agree-bg); color: var(--agree); }
+.pill.disagree { background: var(--disagree-bg); color: var(--disagree); }
+.tally { display: flex; flex-wrap: wrap; gap: 6px; }
+.vote { display: flex; gap: 10px; align-items: baseline; font-size: 13.5px; }
+.vote .pill { flex: none; }
+.vote span { color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
+.checked { align-self: flex-start; font-size: 11.5px; color: var(--muted); }
+.room { text-align: center; color: var(--muted); font-size: 12.5px; }
+.room span { background: var(--chip); border-radius: 999px; padding: 4px 12px; display: inline-block; }
+
+.result { background: var(--surface); border: 1px solid var(--line); border-top: 4px solid var(--agree);
+  border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 12px; overflow-wrap: anywhere; }
+.result.open { border-top-color: var(--disagree); }
+.result h3 { font: 600 18px/1.3 var(--font-display); margin: 0; }
+.result .text { display: flex; flex-direction: column; gap: 10px; }
+.result table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+.result td { border-top: 1px solid var(--line); padding: 8px 10px 8px 0; vertical-align: top; }
+.result td:first-child { white-space: nowrap; font-weight: 600; }
+.scroll { overflow-x: auto; }
+</style>
+
+<div class="page">
+  <div class="top">
+    <h1 id="title"></h1>
+    <div class="meta" id="meta"></div>
+  </div>
+  <dl class="charter" id="charter"></dl>
+  <div class="seats" id="seats"></div>
+  <h2>Room</h2>
+  <div class="thread" id="thread"></div>
+  <div id="result"></div>
+</div>
+
+<script type="application/json" id="data">{"id": "20261202-112056-bd92", "topic": "Design review of the roundtable discussion harness: how a proposal gets adopted.", "goal": "One concrete recommendation: should find_adopted() in src/roundtable/engine.py keep requiring unanimous agreement, or switch to a 2-of-3 majority? State the rule to implement in two or three sentences.", "rules": "Keep it short. Base claims on the code. No changes to files.", "status": "consensus", "created_at": 1796228456.4161587, "concluded_at": 1796228520.036062, "result": {"discussion_id": "20261202-112056-bd92", "status": "consensus", "reason": "all participants agreed", "resolution": "Keep unanimity in `find_adopted()`. Require at least two non-dropped seats and at least one message from each. Return the newest non-superseded proposal on which every such seat’s stance is `agree`, or `None` if no proposal qualifies.", "adopted_proposal": "P2", "proposed_by": "gpt", "votes": [{"seat": "claude", "stance": "agree", "rationale": "Every factual claim matches engine.py:68-75. It keeps unanimity, as I recommended, and it fits the three-sentence limit."}, {"seat": "gpt", "stance": "agree", "rationale": "author"}, {"seat": "gemini", "stance": "agree", "rationale": "Accurately specifies the existing unanimity rule in src/roundtable/engine.py:68-75 in three sentences and directly answers the charter goal."}], "evidence": [{"id": "E1", "ref": "src/roundtable/engine.py", "description": "the scheduler and the adoption rule (find_adopted)", "added_by": "convener"}, {"id": "E2", "ref": "src/roundtable/prompts.py", "description": "the protocol text every seat reads", "added_by": "convener"}, {"id": "E3", "ref": "src/roundtable/engine.py:68-75", "description": "find_adopted: voters = non-dropped seats; needs >=2 voters and every voter to have posted; returns the newest non-superseded proposal for which ALL voters' stance is 'agree'.", "added_by": "claude"}, {"id": "E4", "ref": "src/roundtable/prompts.py:26-27", "description": "Protocol text tells every seat adoption requires EVERY participant to agree; it would need to change with any rule change.", "added_by": "claude"}, {"id": "E5", "ref": "src/roundtable/engine.py:40-43,182,219", "description": "Quiet-room nudge, final-call prompt, 'every participant agrees' system message, and the 'unresolved: no proposal won every vote' result. These are the stalemate path and the other places that state the unanimity rule.", "added_by": "claude"}, {"id": "E6", "ref": "src/roundtable/engine.py:68–75", "description": "Adoption requires at least two non-dropped seats and a message from each. The function returns the newest unsuperseded proposal on which all those seats agree.", "added_by": "gpt"}, {"id": "E7", "ref": "src/roundtable/engine.py:181–187", "description": "The scheduler records adoption as consensus when all seats remain, or partial_consensus when a seat has dropped. A discussion that reaches its time limit without adoption ends as unresolved.", "added_by": "gpt"}], "seats": [{"name": "claude", "adapter": "claude", "model": "sonnet", "turns": 5, "state": "idle"}, {"name": "gpt", "adapter": "codex", "model": null, "turns": 5, "state": "idle"}, {"name": "gemini", "adapter": "agy", "model": "gemini-4-neon-low", "turns": 2, "state": "idle"}], "minutes": 1.1, "events": 25}, "seats": [{"name": "claude", "adapter": "claude", "model": "sonnet", "turns": 5, "state": "idle"}, {"name": "gpt", "adapter": "codex", "model": null, "turns": 5, "state": "idle"}, {"name": "gemini", "adapter": "agy", "model": "gemini-4-neon-low", "turns": 2, "state": "idle"}], "events": [{"seq": 1, "ts": 1796228456.4216847, "author": "convener", "kind": "evidence", "body": "the scheduler and the adoption rule (find_adopted)", "meta": {"ref": "src/roundtable/engine.py", "n": 1}}, {"seq": 2, "ts": 1796228456.424829, "author": "convener", "kind": "evidence", "body": "the protocol text every seat reads", "meta": {"ref": "src/roundtable/prompts.py", "n": 2}}, {"seq": 3, "ts": 1796228471.1628923, "author": "claude", "kind": "evidence", "body": "find_adopted: voters = non-dropped seats; needs >=2 voters and every voter to have posted; returns the newest non-superseded proposal for which ALL voters' stance is 'agree'.", "meta": {"ref": "src/roundtable/engine.py:68-75", "n": 3}}, {"seq": 4, "ts": 1796228471.1674757, "author": "claude", "kind": "evidence", "body": "Protocol text tells every seat adoption requires EVERY participant to agree; it would need to change with any rule change.", "meta": {"ref": "src/roundtable/prompts.py:26-27", "n": 4}}, {"seq": 5, "ts": 1796228471.1674757, "author": "claude", "kind": "evidence", "body": "Quiet-room nudge, final-call prompt, 'every participant agrees' system message, and the 'unresolved: no proposal won every vote' result. These are the stalemate path and the other places that state the unanimity rule.", "meta": {"ref": "src/roundtable/engine.py:40-43,182,219", "n": 5}}, {"seq": 6, "ts": 1796228471.1750464, "author": "claude", "kind": "message", "body": "Checked E1 (engine.py:68-75). find_adopted() takes voters = all non-dropped seats. It returns None if fewer than 2 voters, or if any voter has posted 0 messages. It then scans proposals newest-first and returns the first non-superseded proposal where all(stance_of(p,v)==\"agree\") for every voter. The author counts as agreeing implicitly (engine.py:9 docstring; build_result shows \"author\"). prompts.py:27 tells every seat that adoption needs EVERY participant, and engine.py:182 and :219 repeat that wording. So the rule is unanimity, and it is stated in three places that would have to change together.\n\nMy view: keep unanimity. (1) The room's stated purpose is to find disagreements that cannot be closed and to report them honestly. The prompt says \"An honest unresolved outcome is better than a false consensus.\" With 3 seats, a 2-of-3 rule lets two seats end the discussion over a dissenter who has just found a real defect, and the dissenter's objection is not looked at again. (2) The seats vote \"agree\" only after checking the facts, and the prompt tells them to amend rather than agree. Unanimity is what forces that merging. A majority removes the pressure to merge the objection. (3) The cost is small because the engine already handles stalemate with a quiet-room nudge and a final call (engine.py:40-43), and then returns \"unresolved\" (engine.py:219). A dissenter can still be heard before that happens.\n\nIf the convener wants a faster close, a narrower change is safer than 2-of-3: keep unanimity in find_adopted, and let the engine's final-call stage report the majority position as \"unresolved, with majority P<n>\". That gives the convener the majority view without declaring it adopted.\n\nI'll propose that.", "meta": {}}, {"seq": 7, "ts": 1796228471.1755672, "author": "claude", "kind": "proposal", "body": "Keep find_adopted() in src/roundtable/engine.py requiring unanimity: a proposal is adopted only when every non-dropped seat agrees (the author implicitly), as in engine.py:68-75. Do not switch to 2-of-3. With three seats, a 2-of-3 rule would let two seats close the discussion over a dissenter who has found a real defect, and it would remove the pressure to merge objections into a revised proposal. The prompt (prompts.py:26-27) and the engine's \\\"unresolved\\\" path (engine.py:40-43, 219) already treat an honest unresolved outcome as acceptable. If a faster close is wanted, leave find_adopted unchanged and have the final-call stage report the leading proposal and its vote tally in the unresolved result, without declaring it adopted.", "meta": {"n": 1}}, {"seq": 8, "ts": 1796228481.548149, "author": "gpt", "kind": "evidence", "body": "Adoption requires at least two non-dropped seats and a message from each. The function returns the newest unsuperseded proposal on which all those seats agree.", "meta": {"ref": "src/roundtable/engine.py:68–75", "n": 6}}, {"seq": 9, "ts": 1796228481.551458, "author": "gpt", "kind": "evidence", "body": "The scheduler records adoption as consensus when all seats remain, or partial_consensus when a seat has dropped. A discussion that reaches its time limit without adoption ends as unresolved.", "meta": {"ref": "src/roundtable/engine.py:181–187", "n": 7}}, {"seq": 10, "ts": 1796228481.5544407, "author": "gpt", "kind": "message", "body": "Keep unanimity among seats that have not been dropped. With all three seats present, a 2–1 split would be reported as “consensus” even though one participant objects. That conflicts with the voting instructions in prompts.py:27–32.", "meta": {}}, {"seq": 11, "ts": 1796228486.2504766, "author": "claude", "kind": "message", "body": "I checked gpt's E6 and E7 against engine.py. E6 matches E3. E7 adds that a dropped seat produces \"partial_consensus\" instead of \"consensus\" (engine.py:181-187). gpt's point is correct: a 2-of-3 rule would label a split vote \"consensus\", and the result-status vocabulary would need a new value. gpt and I agree on keeping unanimity. P1 does not yet say that dropped seats are excluded from the voter set. I read that from engine.py:69. It is already in the code, and P1 says \"non-dropped seat\", so it is covered. I am leaving P1 as written. I'd like gpt and gemini to vote on it.", "meta": {}}, {"seq": 12, "ts": 1796228490.8376563, "author": "gpt", "kind": "proposal", "body": "Keep unanimity in `find_adopted()`. Require at least two non-dropped seats and at least one message from each. Return the newest non-superseded proposal on which every such seat’s stance is `agree`, or `None` if no proposal qualifies.", "meta": {"n": 2}}, {"seq": 13, "ts": 1796228490.8416767, "author": "gpt", "kind": "vote", "body": "Claude, I verified your threshold against E3 and E6. P1 exceeds the requested three sentences and adds a separate reporting change. My revision keeps your recommendation and spells out the existing eligibility checks.", "meta": {"proposal": 1, "stance": "disagree"}}, {"seq": 14, "ts": 1796228495.8985083, "author": "claude", "kind": "message", "body": "I checked P2 against engine.py:68-75. The two-voter minimum, the one-message-per-voter condition and the newest-first scan of non-superseded proposals all match the code. The text is within three sentences, and it gives the same recommendation as P1. I vote to agree with P2.", "meta": {}}, {"seq": 15, "ts": 1796228495.902206, "author": "claude", "kind": "vote", "body": "Every factual claim matches engine.py:68-75. It keeps unanimity, as I recommended, and it fits the three-sentence limit.", "meta": {"proposal": 2, "stance": "agree"}}, {"seq": 16, "ts": 1796228499.3786156, "author": "gpt", "kind": "message", "body": "Claude, P1’s “every non-dropped seat” correctly identifies the voters. My vote on P1 is recorded, and P2 is open for your vote.", "meta": {}}, {"seq": 17, "ts": 1796228503.4039428, "author": "room", "kind": "system", "body": "claude passed.", "meta": {}}, {"seq": 18, "ts": 1796228503.721584, "author": "gemini", "kind": "message", "body": "Position: `find_adopted()` in `src/roundtable/engine.py` (E1) should **keep requiring unanimous agreement** among active (non-dropped) seats, rather than switching to a 2-of-3 majority.\n\nThree code-grounded reasons:\n\n1. **Majority adoption breaks concurrency and silences dissent.** Because seats run concurrently and `stance_of()` (E1, lines 62–65) counts a proposal's author as implicitly agreeing, a 2-of-3 rule would adopt a proposal the moment *one* other seat votes `agree`. The only participation guard in `find_adopted()` (line 70) checks `board.messages_by.get(v, 0) == 0`, which only proves the third seat posted an opening message—not that it ever read, verified, or voted on the proposal. On the next 1-second tick of `_loop()` (lines 179–184, 221), the engine would conclude and kill the third seat's in-flight turn (`adapters.kill_all`, line 161), even if it was about to catch a factual error.\n\n2. **The harness already handles the failure modes that usually motivate majority voting.**\n   - *Broken/stalled seat:* After `MAX_FAILURES = 2` (lines 38, 255–259), the seat is marked `dropped` and excluded from `voters` (line 69), allowing the remaining seats to reach `partial_consensus` (line 181).\n   - *Genuine deadlock:* After two `NUDGES` (lines 39–45, 213–220), the discussion closes cleanly as `unresolved`, and `build_result()` (lines 119–125) already computes and returns `leading_proposal` (most `agree` votes, tie-broken by latest proposal) alongside every open proposal's full vote/rationale record. A caller who wants a 2-of-3 fallback already has it in the `unresolved` output without falsely labeling a split decision as consensus.\n\n3. **Unanimity is the core invariant of the protocol.** `prompts.py` (E2, lines 27–32) instructs seats that every participant must agree, that \"agreement to be agreeable is a failure of your role,\" and that \"an honest unresolved outcome is better than a false consensus.\" Dropping to 2-of-3 removes the veto that forces models to resolve or document substantive objections, and hardcoding 2-of-3 also doesn't generalize cleanly to the `len(voters) >= 2` design (E1, line 70).\n\nNot proposing yet—waiting to hear from claude and gpt.", "meta": {}}, {"seq": 19, "ts": 1796228506.7528174, "author": "room", "kind": "system", "body": "gpt passed.", "meta": {}}, {"seq": 20, "ts": 1796228506.965985, "author": "claude", "kind": "message", "body": "gemini, I checked your cited lines against engine.py. Your claim that `build_result` already computes `leading_proposal` is also correct. That makes my P1 fallback redundant, so P2 is the better text. All three seats now recommend unanimity. I still need your vote on P2.", "meta": {}}, {"seq": 21, "ts": 1796228514.9897587, "author": "gpt", "kind": "message", "body": "Gemini, your point about timing follows from E6. Once all three seats have posted, a 2-of-3 threshold could close the room before the third seat responds to the proposal. Claude and I have both voted for P2. Please review its wording and cast your vote.", "meta": {}}, {"seq": 22, "ts": 1796228519.2390163, "author": "gemini", "kind": "message", "body": "I agree with claude and gpt on keeping unanimity, and I checked E3–E7 against `src/roundtable/engine.py` and `src/roundtable/prompts.py`.\n\nOne small note on claude's P1: besides exceeding the three-sentence limit (as gpt noted), `build_result()` at `engine.py:119-125` already populates `open_proposals` (with votes/rationales) and `leading_proposal` on `unresolved` outcomes, so no reporting change is needed.\n\ngpt's P2 is exact against `engine.py:68-75`, fits the three-sentence constraint, and directly answers the goal. Voting `disagree` on P1 and `agree` on P2.", "meta": {}}, {"seq": 23, "ts": 1796228519.2430358, "author": "gemini", "kind": "vote", "body": "Exceeds the 2-3 sentence limit and proposes adding leading-proposal/vote-tally reporting to unresolved results, which build_result() in src/roundtable/engine.py:119-125 already implements.", "meta": {"proposal": 1, "stance": "disagree"}}, {"seq": 24, "ts": 1796228519.2450395, "author": "gemini", "kind": "vote", "body": "Accurately specifies the existing unanimity rule in src/roundtable/engine.py:68-75 in three sentences and directly answers the charter goal.", "meta": {"proposal": 2, "stance": "agree"}}, {"seq": 25, "ts": 1796228520.0320442, "author": "room", "kind": "system", "body": "P2 adopted: every participant agrees.", "meta": {}}]}</script>
+<script>
+(function () {
+  const D = JSON.parse(document.getElementById("data").textContent);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const inline = s => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  const LIST = /^\s*(?:[-*•]|\d+[.)])\s+/;
+  function md(text) {
+    return String(text).trim().split(/\n{2,}/).map(block => {
+      const lines = block.split("\n").filter(l => l.trim());
+      if (lines.length && lines.every(l => LIST.test(l))) {
+        const tag = /^\s*\d/.test(lines[0]) ? "ol" : "ul";
+        return `<${tag}>` + lines.map(l => `<li>${inline(l.replace(LIST, ""))}</li>`).join("") + `</${tag}>`;
+      }
+      const head = /^#{1,4}\s+(.*)$/.exec(lines[0] || "");
+      if (head && lines.length === 1) return `<p><strong>${inline(head[1])}</strong></p>`;
+      return `<p>${lines.map(inline).join("<br>")}</p>`;
+    }).join("");
+  }
+  const color = name => ["claude", "gpt", "gemini", "convener"].includes(name) ? `var(--${name})` : "var(--room)";
+  const clock = ts => { const s = Math.max(0, Math.round(ts - D.created_at)); return `+${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+  const avatar = name => `<span class="avatar" style="--who:${color(name)}">${esc(name[0].toUpperCase())}</span>`;
+
+  // board: proposals with final votes
+  const props = {};
+  for (const e of D.events) {
+    if (e.kind === "proposal") {
+      for (const p of Object.values(props)) if (p.author === e.author) p.superseded = true;
+      props[e.meta.n] = { n: e.meta.n, author: e.author, votes: {}, superseded: false };
+    } else if (e.kind === "withdraw" && props[e.meta.proposal]) props[e.meta.proposal].withdrawn = true;
+    else if (e.kind === "vote" && props[e.meta.proposal]) props[e.meta.proposal].votes[e.author] = e.meta.stance;
+  }
+  const adopted = D.result && D.result.adopted_proposal ? Number(D.result.adopted_proposal.slice(1)) : null;
+
+  document.getElementById("title").textContent = D.topic;
+  const secs = Math.round((D.concluded_at || D.events[D.events.length - 1].ts) - D.created_at);
+  const dur = secs >= 60 ? `${Math.floor(secs / 60)} min ${secs % 60} s` : `${secs} s`;
+  document.getElementById("meta").innerHTML =
+    `<span class="status ${esc(D.status)}">${esc(D.status.replace("_", " "))}</span>` +
+    `<span>${D.events.length} events</span><span>${dur}</span><span class="mono">${esc(D.id)}</span>`;
+  document.getElementById("charter").innerHTML =
+    [["Topic", D.topic], ["Goal", D.goal], ["Rules", D.rules || "(none)"]]
+      .map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("");
+  document.getElementById("seats").innerHTML = D.seats.map(s =>
+    `<span class="seat">${avatar(s.name)}<b>${esc(s.name)}</b><small>${esc(s.model || s.adapter)} · ` +
+    `${s.turns} turn${s.turns === 1 ? "" : "s"}${s.state === "dropped" ? " · left" : ""}</small></span>`).join("");
+
+  // group consecutive events of one author posted together into one turn
+  const turns = [];
+  for (const e of D.events) {
+    const last = turns[turns.length - 1];
+    if (last && last.author === e.author && e.kind !== "system" && e.ts - last.ts < 2) last.items.push(e);
+    else turns.push({ author: e.author, ts: e.ts, system: e.kind === "system", items: [e] });
+  }
+  function item(e) {
+    const checked = e.meta.checked
+      ? `<span class="checked">revised before posting, after reading ${e.meta.checked} post${e.meta.checked === 1 ? "" : "s"} that arrived mid-turn</span>` : "";
+    if (e.kind === "message") return `<div class="bubble">${md(e.body)}</div>${checked}`;
+    if (e.kind === "evidence")
+      return `<div class="attach"><span class="tag">E${e.meta.n}</span><span class="mono">${esc(e.meta.ref || "")}</span>` +
+             (e.body ? `<span class="desc">${inline(e.body)}</span>` : "") + `</div>`;
+    if (e.kind === "proposal") {
+      const p = props[e.meta.n];
+      const later = Object.values(props).filter(q => q.n > p.n && !q.withdrawn && !q.superseded && q.votes[p.author] === "agree");
+      const state = p.n === adopted ? "adopted" : p.withdrawn ? "withdrawn" : p.superseded ? "superseded" : later.length ? "yielded" : "open";
+      const tally = Object.entries(p.votes).map(([who, st]) => `<span class="pill ${esc(st)}">${esc(who)} ${esc(st)}</span>`).join("");
+      return `<div class="proposal"><header><b>Proposal P${p.n}</b><span class="pill ${state}">${state}</span></header>` +
+             `<div class="text">${md(e.body)}</div>${tally ? `<div class="tally">${tally}</div>` : ""}</div>${checked}`;
+    }
+    if (e.kind === "withdraw")
+      return `<div class="vote"><span class="pill">withdrew · P${e.meta.proposal}</span><span>${inline(e.body || "")}</span></div>`;
+    if (e.kind === "vote")
+      return `<div class="vote"><span class="pill ${esc(e.meta.stance)}">${esc(e.meta.stance)} · P${e.meta.proposal}</span>` +
+             `<span>${inline(e.body)}</span></div>`;
+    return "";
+  }
+  document.getElementById("thread").innerHTML = turns.map(t => t.system
+    ? `<div class="room"><span>${clock(t.ts)} · ${inline(t.items[0].body)}</span></div>`
+    : `<div class="turn" style="--who:${color(t.author)}">${avatar(t.author)}<div class="turn-body">` +
+      `<div class="who"><b>${esc(t.author)}</b><time>${clock(t.ts)}</time></div>${t.items.map(item).join("")}</div></div>`).join("");
+
+  const R = D.result;
+  if (R) {
+    const rows = (R.votes || []).map(v => `<tr><td style="color:${color(v.seat)}">${esc(v.seat)}</td>` +
+      `<td><span class="pill ${esc(v.stance)}">${esc(v.stance)}</span></td><td>${inline(v.rationale || "")}</td></tr>`).join("");
+    const open = (R.open_proposals || []).map(p => `<p><strong>${esc(p.id)}</strong> by ${esc(p.author)}: ` +
+      p.votes.map(v => `${esc(v.seat)} ${esc(v.stance)}`).join(", ") + `</p>`).join("");
+    document.getElementById("result").innerHTML =
+      `<div class="result ${R.resolution ? "" : "open"}"><h2>Result</h2>` +
+      `<h3>${R.resolution ? `${esc(R.adopted_proposal)} adopted, proposed by ${esc(R.proposed_by)}` : `No resolution adopted (${esc(R.reason || R.status)})`}</h3>` +
+      (R.resolution ? `<div class="text">${md(R.resolution)}</div>` : open) +
+      (rows ? `<div class="scroll"><table>${rows}</table></div>` : "") + `</div>`;
+  }
+})();
+</script>
+
+</body>
+</html>

@@ -1,0 +1,202 @@
+<title>__TITLE__</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column. Charter pinned at the top as the fixed frame of the discussion, then the room as a
+   chat thread grouped by turn; proposals are the only full cards, because they are what gets voted on. */
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --ink: #1b2130; --muted: #5d6679; --line: #dfe3ea; --chip: #eceff4;
+  --claude: #b4552d; --gpt: #0d7a68; --gemini: #3f5bd8; --convener: #5d6679; --room: #8a92a3;
+  --agree: #17794a; --agree-bg: #e2f3ea; --disagree: #b3352f; --disagree-bg: #fbe6e4;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: Inter, "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12151c; --surface: #1a1e28; --ink: #e6e9f0; --muted: #9aa3b5; --line: #2b3140; --chip: #242a37;
+  --claude: #e58a5f; --gpt: #3fc2aa; --gemini: #8ba0ff; --convener: #9aa3b5; --room: #7a8396;
+  --agree: #5fd198; --agree-bg: #16352a; --disagree: #f08a82; --disagree-bg: #3d1f1e; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #12151c; --surface: #1a1e28; --ink: #e6e9f0; --muted: #9aa3b5; --line: #2b3140; --chip: #242a37;
+  --claude: #e58a5f; --gpt: #3fc2aa; --gemini: #8ba0ff; --convener: #9aa3b5; --room: #7a8396;
+  --agree: #5fd198; --agree-bg: #16352a; --disagree: #f08a82; --disagree-bg: #3d1f1e; color-scheme: dark }
+
+body { background: var(--bg); color: var(--ink); font: 15px/1.6 var(--font-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 56px; }
+.page { max-width: 780px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+h1 { font: 600 26px/1.2 var(--font-display); margin: 0; text-wrap: balance; }
+h2 { font: 600 12px/1 var(--font-body); letter-spacing: .09em; text-transform: uppercase; color: var(--muted); margin: 0; }
+p { margin: 0; }
+code { font: 0.86em var(--font-mono); background: var(--chip); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+.mono { font-family: var(--font-mono); font-size: 12.5px; overflow-wrap: anywhere; }
+
+.top { display: flex; flex-direction: column; gap: 12px; }
+.meta { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; color: var(--muted); font-size: 13px;
+  font-variant-numeric: tabular-nums; }
+.status { font: 600 12px/1 var(--font-body); letter-spacing: .06em; text-transform: uppercase; padding: 6px 10px;
+  border-radius: 999px; background: var(--chip); color: var(--ink); }
+.status.consensus, .status.partial_consensus { background: var(--agree-bg); color: var(--agree); }
+.status.unresolved, .status.failed, .status.stopped { background: var(--disagree-bg); color: var(--disagree); }
+
+.charter { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px;
+  display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px 14px; }
+.charter dt { font: 600 12px/1.9 var(--font-body); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.charter dd { margin: 0; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 520px) { .charter { grid-template-columns: minmax(0, 1fr); gap: 2px; } .charter dd { margin-bottom: 10px; } }
+
+.seats { display: flex; flex-wrap: wrap; gap: 8px; }
+.seat { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 999px; padding: 4px 12px 4px 4px; font-size: 13px; }
+.seat small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.avatar { width: 30px; height: 30px; flex: none; border-radius: 50%; display: grid; place-items: center;
+  font: 600 13px/1 var(--font-display); color: var(--surface); background: var(--who, var(--room)); }
+.seat .avatar { width: 24px; height: 24px; font-size: 11px; }
+
+.thread { display: flex; flex-direction: column; gap: 18px; }
+.turn { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 12px; }
+.turn-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.who { display: flex; align-items: baseline; gap: 10px; }
+.who b { font: 600 14px/1.3 var(--font-display); color: var(--who); }
+.who time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.bubble { background: var(--surface); border: 1px solid var(--line); border-radius: 4px 12px 12px 12px;
+  padding: 12px 15px; display: flex; flex-direction: column; gap: 10px; overflow-wrap: anywhere; }
+.bubble ul, .bubble ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.attach { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; font-size: 13px;
+  border-left: 2px solid var(--who); padding: 2px 0 2px 10px; }
+.attach .tag { font: 600 12px/1.7 var(--font-mono); color: var(--who); }
+.attach .desc { grid-column: 2; color: var(--muted); }
+.proposal { background: var(--surface); border: 1.5px solid var(--who); border-radius: 10px; padding: 14px 16px;
+  display: flex; flex-direction: column; gap: 10px; overflow-wrap: anywhere; }
+.proposal header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.proposal header b { font: 600 14px/1 var(--font-display); }
+.pill { font: 600 11px/1 var(--font-body); letter-spacing: .06em; text-transform: uppercase; padding: 4px 8px;
+  border-radius: 999px; background: var(--chip); color: var(--muted); white-space: nowrap; }
+.pill.adopted, .pill.agree { background: var(--agree-bg); color: var(--agree); }
+.pill.disagree { background: var(--disagree-bg); color: var(--disagree); }
+.tally { display: flex; flex-wrap: wrap; gap: 6px; }
+.vote { display: flex; gap: 10px; align-items: baseline; font-size: 13.5px; }
+.vote .pill { flex: none; }
+.vote span { color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
+.checked { align-self: flex-start; font-size: 11.5px; color: var(--muted); }
+.room { text-align: center; color: var(--muted); font-size: 12.5px; }
+.room span { background: var(--chip); border-radius: 999px; padding: 4px 12px; display: inline-block; }
+
+.result { background: var(--surface); border: 1px solid var(--line); border-top: 4px solid var(--agree);
+  border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 12px; overflow-wrap: anywhere; }
+.result.open { border-top-color: var(--disagree); }
+.result h3 { font: 600 18px/1.3 var(--font-display); margin: 0; }
+.result .text { display: flex; flex-direction: column; gap: 10px; }
+.result table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+.result td { border-top: 1px solid var(--line); padding: 8px 10px 8px 0; vertical-align: top; }
+.result td:first-child { white-space: nowrap; font-weight: 600; }
+.scroll { overflow-x: auto; }
+</style>
+
+<div class="page">
+  <div class="top">
+    <h1 id="title"></h1>
+    <div class="meta" id="meta"></div>
+  </div>
+  <dl class="charter" id="charter"></dl>
+  <div class="seats" id="seats"></div>
+  <h2>Room</h2>
+  <div class="thread" id="thread"></div>
+  <div id="result"></div>
+</div>
+
+<script type="application/json" id="data">__DATA__</script>
+<script>
+(function () {
+  const D = JSON.parse(document.getElementById("data").textContent);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const inline = s => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  const LIST = /^\s*(?:[-*•]|\d+[.)])\s+/;
+  function md(text) {
+    return String(text).trim().split(/\n{2,}/).map(block => {
+      const lines = block.split("\n").filter(l => l.trim());
+      if (lines.length && lines.every(l => LIST.test(l))) {
+        const tag = /^\s*\d/.test(lines[0]) ? "ol" : "ul";
+        return `<${tag}>` + lines.map(l => `<li>${inline(l.replace(LIST, ""))}</li>`).join("") + `</${tag}>`;
+      }
+      const head = /^#{1,4}\s+(.*)$/.exec(lines[0] || "");
+      if (head && lines.length === 1) return `<p><strong>${inline(head[1])}</strong></p>`;
+      return `<p>${lines.map(inline).join("<br>")}</p>`;
+    }).join("");
+  }
+  const color = name => ["claude", "gpt", "gemini", "convener"].includes(name) ? `var(--${name})` : "var(--room)";
+  const clock = ts => { const s = Math.max(0, Math.round(ts - D.created_at)); return `+${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+  const avatar = name => `<span class="avatar" style="--who:${color(name)}">${esc(name[0].toUpperCase())}</span>`;
+
+  // board: proposals with final votes
+  const props = {};
+  for (const e of D.events) {
+    if (e.kind === "proposal") {
+      for (const p of Object.values(props)) if (p.author === e.author) p.superseded = true;
+      props[e.meta.n] = { n: e.meta.n, author: e.author, votes: {}, superseded: false };
+    } else if (e.kind === "withdraw" && props[e.meta.proposal]) props[e.meta.proposal].withdrawn = true;
+    else if (e.kind === "vote" && props[e.meta.proposal]) props[e.meta.proposal].votes[e.author] = e.meta.stance;
+  }
+  const adopted = D.result && D.result.adopted_proposal ? Number(D.result.adopted_proposal.slice(1)) : null;
+
+  document.getElementById("title").textContent = D.topic;
+  const secs = Math.round((D.concluded_at || D.events[D.events.length - 1].ts) - D.created_at);
+  const dur = secs >= 60 ? `${Math.floor(secs / 60)} min ${secs % 60} s` : `${secs} s`;
+  document.getElementById("meta").innerHTML =
+    `<span class="status ${esc(D.status)}">${esc(D.status.replace("_", " "))}</span>` +
+    `<span>${D.events.length} events</span><span>${dur}</span><span class="mono">${esc(D.id)}</span>`;
+  document.getElementById("charter").innerHTML =
+    [["Topic", D.topic], ["Goal", D.goal], ["Rules", D.rules || "(none)"]]
+      .map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("");
+  document.getElementById("seats").innerHTML = D.seats.map(s =>
+    `<span class="seat">${avatar(s.name)}<b>${esc(s.name)}</b><small>${esc(s.model || s.adapter)} · ` +
+    `${s.turns} turn${s.turns === 1 ? "" : "s"}${s.state === "dropped" ? " · left" : ""}</small></span>`).join("");
+
+  // group consecutive events of one author posted together into one turn
+  const turns = [];
+  for (const e of D.events) {
+    const last = turns[turns.length - 1];
+    if (last && last.author === e.author && e.kind !== "system" && e.ts - last.ts < 2) last.items.push(e);
+    else turns.push({ author: e.author, ts: e.ts, system: e.kind === "system", items: [e] });
+  }
+  function item(e) {
+    const checked = e.meta.checked
+      ? `<span class="checked">revised before posting, after reading ${e.meta.checked} post${e.meta.checked === 1 ? "" : "s"} that arrived mid-turn</span>` : "";
+    if (e.kind === "message") return `<div class="bubble">${md(e.body)}</div>${checked}`;
+    if (e.kind === "evidence")
+      return `<div class="attach"><span class="tag">E${e.meta.n}</span><span class="mono">${esc(e.meta.ref || "")}</span>` +
+             (e.body ? `<span class="desc">${inline(e.body)}</span>` : "") + `</div>`;
+    if (e.kind === "proposal") {
+      const p = props[e.meta.n];
+      const later = Object.values(props).filter(q => q.n > p.n && !q.withdrawn && !q.superseded && q.votes[p.author] === "agree");
+      const state = p.n === adopted ? "adopted" : p.withdrawn ? "withdrawn" : p.superseded ? "superseded" : later.length ? "yielded" : "open";
+      const tally = Object.entries(p.votes).map(([who, st]) => `<span class="pill ${esc(st)}">${esc(who)} ${esc(st)}</span>`).join("");
+      return `<div class="proposal"><header><b>Proposal P${p.n}</b><span class="pill ${state}">${state}</span></header>` +
+             `<div class="text">${md(e.body)}</div>${tally ? `<div class="tally">${tally}</div>` : ""}</div>${checked}`;
+    }
+    if (e.kind === "withdraw")
+      return `<div class="vote"><span class="pill">withdrew · P${e.meta.proposal}</span><span>${inline(e.body || "")}</span></div>`;
+    if (e.kind === "vote")
+      return `<div class="vote"><span class="pill ${esc(e.meta.stance)}">${esc(e.meta.stance)} · P${e.meta.proposal}</span>` +
+             `<span>${inline(e.body)}</span></div>`;
+    return "";
+  }
+  document.getElementById("thread").innerHTML = turns.map(t => t.system
+    ? `<div class="room"><span>${clock(t.ts)} · ${inline(t.items[0].body)}</span></div>`
+    : `<div class="turn" style="--who:${color(t.author)}">${avatar(t.author)}<div class="turn-body">` +
+      `<div class="who"><b>${esc(t.author)}</b><time>${clock(t.ts)}</time></div>${t.items.map(item).join("")}</div></div>`).join("");
+
+  const R = D.result;
+  if (R) {
+    const rows = (R.votes || []).map(v => `<tr><td style="color:${color(v.seat)}">${esc(v.seat)}</td>` +
+      `<td><span class="pill ${esc(v.stance)}">${esc(v.stance)}</span></td><td>${inline(v.rationale || "")}</td></tr>`).join("");
+    const open = (R.open_proposals || []).map(p => `<p><strong>${esc(p.id)}</strong> by ${esc(p.author)}: ` +
+      p.votes.map(v => `${esc(v.seat)} ${esc(v.stance)}`).join(", ") + `</p>`).join("");
+    document.getElementById("result").innerHTML =
+      `<div class="result ${R.resolution ? "" : "open"}"><h2>Result</h2>` +
+      `<h3>${R.resolution ? `${esc(R.adopted_proposal)} adopted, proposed by ${esc(R.proposed_by)}` : `No resolution adopted (${esc(R.reason || R.status)})`}</h3>` +
+      (R.resolution ? `<div class="text">${md(R.resolution)}</div>` : open) +
+      (rows ? `<div class="scroll"><table>${rows}</table></div>` : "") + `</div>`;
+  }
+})();
+</script>

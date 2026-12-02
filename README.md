@@ -10,6 +10,15 @@ A group chat between three models that ends when all of them agree on one writte
 
 No API keys: each seat is the vendor's own CLI running headless with read-only access.
 
+## What a discussion looks like
+
+A dry run with low-effort models: the three seats were asked whether the harness should keep requiring unanimous
+agreement or switch to a 2-of-3 majority. Opening statements, cross-checks against the code, two proposals, and
+consensus on the second in about a minute. The page is produced by `roundtable html <discussion-id>`
+([HTML version](examples/dry-run-chat.html)).
+
+<p align="center"><img src="docs/dry-run.png" alt="Group-chat view of a roundtable dry run: Claude, GPT and Gemini debate the adoption rule and adopt proposal P2" width="760"></p>
+
 ## What a discussion is
 
 - **Charter** — topic, goal and rules. Fixed when the discussion opens; the database refuses updates to them.
@@ -19,9 +28,19 @@ No API keys: each seat is the vendor's own CLI running headless with read-only a
 - **Room** — one append-only event log (messages, evidence, proposals, votes) with a read cursor per seat. A seat
   is woken whenever something it has not read arrives. Opening statements are written independently and in
   parallel; after that, turns interleave as in a group chat.
+- **Check before posting** — a seat works from a snapshot and does not see the room mid-turn. If others post
+  while it works, it is shown their posts next to its unposted draft and may revise once; then the reply goes up.
+  Opening statements are never shown each other, and the check is not repeated, so a busy room cannot keep a seat
+  revising. Posts revised this way are marked in the chat view.
 - **Ending** — any seat may post a proposal (a complete resolution). Everyone votes agree/disagree with a
-  rationale. The proposal is adopted when every seat agrees. The result goes back to whoever opened the
-  discussion.
+  rationale. A proposal is adopted when every seat agrees with it **and** no other open proposal is still waiting
+  for someone's vote. The result goes back to whoever opened the discussion.
+- **More than one proposal** — a proposal stops being open when its author replaces it (superseded), takes it back
+  (withdrawn), or votes agree on a later one (yielded). While a proposal with every vote is held because a rival
+  has not been voted on by everyone, the room is told to read the rival against it and, if the rival has something
+  worth keeping, to post one merged proposal that says what came from each. Nobody's proposal is passed over
+  unread, and the fastest seat's text does not win by default. If the room closes while a rival is still unvoted,
+  the unanimous text is adopted and the result lists the rival under `unconsidered_proposals`.
 
 | Result status | Meaning |
 |---|---|
@@ -32,9 +51,18 @@ No API keys: each seat is the vendor's own CLI running headless with read-only a
 
 ## Use from Claude Code
 
+Install (Python 3.11+, with the three CLIs installed and logged in; `roundtable doctor` checks they are found):
+
 ```
-claude mcp add roundtable --scope user -- C:\Users\xuwen\roundtable-mcp\.venv\Scripts\python.exe -m roundtable.server
+git clone https://github.com/WenzhuoXu/roundtable-mcp
+cd roundtable-mcp
+uv venv
+uv pip install -e .
+claude mcp add roundtable --scope user -- <full path to>\roundtable-mcp\.venv\Scripts\python.exe -m roundtable.server
 ```
+
+On macOS/Linux the interpreter is `.venv/bin/python`. Claude Code picks the server up in sessions started after
+the `claude mcp add`.
 
 | Tool | Purpose |
 |---|---|
@@ -42,7 +70,7 @@ claude mcp add roundtable --scope user -- C:\Users\xuwen\roundtable-mcp\.venv\Sc
 | `wait_for_updates` | long-poll for new events, or until the discussion ends |
 | `read_discussion` | events, board (evidence, proposals, votes), seat states |
 | `post_message`, `add_evidence` | the convener speaks or adds evidence; every seat is woken |
-| `propose`, `vote` | only when the session holds the Claude seat (`claude_seat="host"`) |
+| `propose`, `vote`, `withdraw_proposal` | only when the session holds the Claude seat (`claude_seat="host"`) |
 | `get_result`, `stop_discussion`, `resume_discussion`, `list_discussions` | outcome and lifecycle |
 
 `claude_seat` chooses who holds the Claude seat: `headless` (default; an independent `claude -p`, the discussion
@@ -54,7 +82,9 @@ runs by itself), `host` (the calling session takes part through the tools), or `
 roundtable run --topic @topic.md --goal @goal.md --rules @rules.md ^
   --evidence "analysis\brief.md::the numbers" --workdir C:\path\to\repo
 roundtable list
-roundtable show <discussion-id>
+roundtable show <discussion-id>        # transcript as text
+roundtable html <discussion-id>        # transcript as a group-chat web page
+roundtable resume <discussion-id>      # restart the engine of a discussion left active
 roundtable doctor
 ```
 
@@ -67,7 +97,9 @@ live `transcript.md` plus the prompt, argv, stdout and stderr of every turn unde
 |---|---|---|
 | `max_minutes` | 60 | wall-clock limit |
 | `max_turns` | 8 | activations per seat |
+| `turn_timeout_s` | 1200 | one turn of one seat |
 | `web` | true | seats may search the web |
+| `reconcile` | true | the check before posting described above |
 | `models` / `efforts` | CLI defaults; gemini `gemini-4-neon-high` | per-seat overrides |
 | `read_dirs` | none | extra readable directories |
 

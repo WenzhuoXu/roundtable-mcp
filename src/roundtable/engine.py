@@ -32,6 +32,7 @@ DEFAULTS: dict[str, Any] = {
     "turn_timeout_s": 1200,   # one activation
     "web": True,              # seats may search the web
     "resume": True,           # keep each CLI's own session between turns
+    "reconcile": True,        # show a seat what was posted during its turn before its reply goes up
     "read_dirs": [],          # extra directories the seats may read
     "host_patience_s": 900,   # with a host seat: how long a quiet room waits for it before nudging
 }
@@ -66,14 +67,33 @@ def stance_of(p: Proposal, seat: str) -> str | None:
     return "agree" if seat == p.author else None
 
 
-def find_adopted(board: Board, seats: list[Seat]) -> Proposal | None:
+def unanimous(board: Board, seats: list[Seat]) -> Proposal | None:
+    """The newest open proposal every seat still in the room agrees with (each of them having spoken)."""
     voters = [s.name for s in seats if s.state != "dropped"]
     if len(voters) < 2 or any(board.messages_by.get(v, 0) == 0 for v in voters):
         return None
     for p in reversed(board.proposals):
-        if not p.superseded and all(stance_of(p, v) == "agree" for v in voters):
+        if p.open and all(stance_of(p, v) == "agree" for v in voters):
             return p
     return None
+
+
+def unconsidered(board: Board, seats: list[Seat], winner: Proposal) -> dict[int, list[str]]:
+    """Other open proposals that some seat has not voted on: {proposal number: seats still to vote}."""
+    voters = [s.name for s in seats if s.state != "dropped"]
+    out = {}
+    for q in board.proposals:
+        if q.open and q.n != winner.n:
+            missing = [v for v in voters if stance_of(q, v) is None]
+            if missing:
+                out[q.n] = missing
+    return out
+
+
+def find_adopted(board: Board, seats: list[Seat]) -> Proposal | None:
+    """A proposal is adopted when it has every vote and no rival proposal is still waiting to be considered."""
+    p = unanimous(board, seats)
+    return p if p is not None and not unconsidered(board, seats, p) else None
 
 
 def write_transcript(store: Store, did: str) -> Path:
@@ -89,6 +109,12 @@ def write_transcript(store: Store, did: str) -> Path:
         lines += ["## Result", "", f"**{disc['result']['status']}** ({disc['result'].get('reason', '')})", "",
                   disc["result"].get("resolution") or "(no adopted resolution)", ""]
     path.write_text("\n".join(lines), encoding="utf-8")
+    if disc["result"] and disc["result"].get("resolution"):
+        r = disc["result"]
+        (path.parent / "resolution.md").write_text(
+            f"# Adopted resolution ({r['adopted_proposal']}, proposed by {r['proposed_by']})\n\n{r['resolution']}\n\n"
+            "## Votes\n\n" + "\n".join(f"- **{v['seat']}** {v['stance']}: {v['rationale']}" for v in r["votes"])
+            + "\n", encoding="utf-8")
     return path
 
 
@@ -117,8 +143,13 @@ def build_result(store: Store, did: str, status: str, reason: str, adopted: Prop
         "events": len(store.events(did)),
         "transcript": str(discussion_dir(did) / "transcript.md"),
     }
+    result["other_proposals"] = [
+        {"id": f"P{p.n}", "author": p.author,
+         "state": p.state,
+         "votes": {v: stance_of(p, v) or "not voted" for v in voters}}
+        for p in board.proposals if adopted is None or p.n != adopted.n]
     if not adopted:
-        open_props = [p for p in board.proposals if not p.superseded]
+        open_props = [p for p in board.proposals if p.open]
         result["open_proposals"] = [{"id": f"P{p.n}", "author": p.author, "text": p.text, "votes": votes_of(p)}
                                     for p in open_props]
         if open_props:
@@ -167,6 +198,7 @@ class Engine:
         cfg = {**DEFAULTS, **store.discussion(did)["config"]}
         running: dict[str, asyncio.Task] = {}
         nudges = sum(1 for e in store.events(did) if e.meta.get("nudge"))
+        held: set[tuple[int, tuple[int, ...]]] = set()
         written = -1
         while True:
             disc = store.discussion(did)
@@ -177,13 +209,27 @@ class Engine:
                 write_transcript(store, did)
                 written = last
 
-            adopted = find_adopted(board, seats)
-            if adopted is not None:
-                status = "consensus" if all(s.state != "dropped" for s in seats) else "partial_consensus"
-                store.append(did, "room", "system", f"P{adopted.n} adopted: every participant agrees.")
-                store.conclude(did, status, build_result(store, did, status, "all participants agreed", adopted))
+            leader = unanimous(board, seats)
+            waiting = unconsidered(board, seats, leader) if leader is not None else {}
+            if leader is not None and not waiting:
+                self._adopt(did, leader, seats, "all participants agreed")
                 return
+            if leader is not None and (leader.n, tuple(sorted(waiting))) not in held:
+                # Every seat agrees with one text, but another open proposal has not been looked at by everyone.
+                held.add((leader.n, tuple(sorted(waiting))))
+                authors = {q.n: q.author for q in board.proposals}
+                todo = "; ".join(f"P{n} (by {authors[n]}) still needs a vote from {', '.join(who)}"
+                                 for n, who in sorted(waiting.items()))
+                store.append(did, "room", "system",
+                             f"P{leader.n} has every vote, but it is not adopted yet: {todo}. Read it against "
+                             f"P{leader.n}. If it has something P{leader.n} lacks that is worth keeping, do not just vote "
+                             f"it down: post one merged proposal that keeps the strengths of both and says what came "
+                             f"from each. If it adds nothing, vote disagree and say why; or its author may withdraw "
+                             f"it.", {"wake": True})
             if time.time() - disc["created_at"] > cfg["max_minutes"] * 60:
+                if leader is not None:
+                    self._adopt(did, leader, seats, "all participants agreed; time limit reached", waiting)
+                    return
                 store.append(did, "room", "system", "Time limit reached without an adopted proposal.")
                 store.conclude(did, "unresolved", build_result(store, did, "unresolved", "time limit", None))
                 return
@@ -219,12 +265,29 @@ class Engine:
                 elif nudges < len(NUDGES) and any(s.turns < cfg["max_turns"] for s in auto):
                     store.append(did, "room", "system", NUDGES[nudges], {"wake": True, "nudge": True})
                     nudges += 1
+                elif leader is not None:
+                    self._adopt(did, leader, seats, "all participants agreed; the room went quiet", waiting)
+                    return
                 else:
                     store.append(did, "room", "system", "The room stayed quiet; closing without consensus.")
                     store.conclude(did, "unresolved",
                                    build_result(store, did, "unresolved", "no proposal won every vote", None))
                     return
             await asyncio.sleep(1.0)
+
+    def _adopt(self, did: str, p: Proposal, seats: list[Seat], reason: str,
+               waiting: dict[int, list[str]] | None = None) -> None:
+        store = self.store
+        status = "consensus" if all(s.state != "dropped" for s in seats) else "partial_consensus"
+        note = ""
+        if waiting:
+            note = " Not everyone voted on " + ", ".join(
+                f"P{n} ({', '.join(who)} did not)" for n, who in sorted(waiting.items())) + "."
+        store.append(did, "room", "system", f"P{p.n} adopted: every participant agrees.{note}")
+        result = build_result(store, did, status, reason, p)
+        if waiting:
+            result["unconsidered_proposals"] = {f"P{n}": who for n, who in sorted(waiting.items())}
+        store.conclude(did, status, result)
 
     # ---- one activation ----------------------------------------------------------------------------------
     async def _activate(self, did: str, name: str, cfg: dict[str, Any]) -> None:
@@ -238,14 +301,19 @@ class Engine:
         store.update_seat(did, name, state="running")
         base = discussion_dir(did) / "turns" / f"{name}-{seat.turns + 1:02d}-{int(time.time())}"
 
-        def activation(session_ref: str | None) -> adapters.Activation:
+        def activation(session_ref: str | None, upto: int = snapshot, after: int = seat.cursor,
+                       draft: dict[str, Any] | None = None) -> adapters.Activation:
+            """One CLI run: the seat's turn, or (with ``draft``) its check before posting."""
             resumed = session_ref is not None
-            shown = [e for e in history if e.seq > seat.cursor and e.author != name] if resumed else history
+            events = history if upto == snapshot else store.events(did, 0, upto)
+            shown = [e for e in events if e.seq > after and e.author != name] if resumed else events
+            suffix = ("-resumed" if resumed else "") + ("-check" if draft is not None else "")
             return adapters.Activation(
-                prompt=build_prompt(disc, seat, seats, board, shown, resumed),
+                prompt=build_prompt(disc, seat, seats, board if upto == snapshot else store.board(did, upto),
+                                    shown, resumed, draft),
                 workdir=disc["workdir"], read_dirs=list(cfg["read_dirs"]), model=seat.model, effort=seat.effort,
                 session_ref=session_ref, timeout=cfg["turn_timeout_s"],
-                log_base=base if not resumed else base.with_name(base.name + "-resumed"), tag=did, web=cfg["web"])
+                log_base=base.with_name(base.name + suffix), tag=did, web=cfg["web"])
 
         runner = adapters.RUNNERS[seat.adapter]
         session_ref = seat.session_ref if cfg["resume"] else None
@@ -267,24 +335,52 @@ class Engine:
             return
 
         c = adapters.normalize(result)
-        if c["proposal"] and not any(e.kind == "message" and e.author != name for e in history):
+        opening = not any(e.kind == "message" and e.author != name for e in history)
+        if c["proposal"] and opening:
             # Opening statements are independent; a resolution comes after the positions have been seen.
             c["messages"].append("(Draft resolution from my opening statement, not yet put to a vote.)\n"
                                  + c["proposal"])
             c["proposal"] = None
+
+        # Check before posting: the seat worked from a snapshot. If the room moved meanwhile, show it what arrived
+        # next to its draft and let it revise once. Opening statements stay blind, and the check is not repeated,
+        # so a busy room cannot keep a seat revising.
+        checked = 0
+        session_after = result.session_ref
+        if cfg["reconcile"] and not opening and (c["messages"] or c["proposal"] or c["votes"] or c["evidence"]):
+            arrived = [e for e in store.events(did, snapshot) if e.author != name and wakes(e)]
+            if arrived:
+                upto = store.last_seq(did)
+                second = await asyncio.to_thread(runner, activation(
+                    result.session_ref if cfg["resume"] else None, upto, snapshot, c))
+                if store.discussion(did)["status"] != ACTIVE:
+                    store.update_seat(did, name, state="idle")
+                    return
+                if second.ok:
+                    c, snapshot, checked = adapters.normalize(second), upto, len(arrived)
+                    session_after = second.session_ref or session_after
+                    result.duration += second.duration
+                else:  # the draft is still a valid contribution; post it and let the next turn catch up
+                    log.warning("%s: check before posting failed (%s); posting the draft", name, second.error)
+        note = {"checked": checked} if checked else {}
         for ev in c["evidence"]:
             store.append(did, name, "evidence", ev["description"], {"ref": ev["ref"]})
         for m in c["messages"]:
-            store.append(did, name, "message", m)
+            store.append(did, name, "message", m, note)
         if c["proposal"]:
-            store.append(did, name, "proposal", c["proposal"])
-        open_now = {p.n for p in store.board(did).proposals if not p.superseded}
+            store.append(did, name, "proposal", c["proposal"], note)
+        if c["withdraw"] and not c["proposal"]:
+            for p in store.board(did).proposals:
+                if p.open and p.author == name:
+                    store.append(did, name, "withdraw", "", {"proposal": p.n})
+        open_now = {p.n for p in store.board(did).proposals if p.open}
         for v in c["votes"]:
             if v["proposal"] in open_now:
                 store.append(did, name, "vote", v["rationale"], {"proposal": v["proposal"], "stance": v["stance"]})
-        if not (c["evidence"] or c["messages"] or c["proposal"] or c["votes"]):
+        if not (c["evidence"] or c["messages"] or c["proposal"] or c["votes"] or c["withdraw"]):
             store.append(did, "room", "system", f"{name} passed.")
         store.update_seat(did, name, cursor=snapshot, turns=seat.turns + 1, failures=0, state="idle",
-                          session_ref=result.session_ref if cfg["resume"] else None)
-        log.info("%s turn %d done in %.0fs: %d msg, %d evidence, proposal=%s, %d votes", name, seat.turns + 1,
-                 result.duration, len(c["messages"]), len(c["evidence"]), bool(c["proposal"]), len(c["votes"]))
+                          session_ref=session_after if cfg["resume"] else None)
+        log.info("%s turn %d done in %.0fs: %d msg, %d evidence, proposal=%s, %d votes%s", name, seat.turns + 1,
+                 result.duration, len(c["messages"]), len(c["evidence"]), bool(c["proposal"]), len(c["votes"]),
+                 f" (revised after {checked} new posts)" if checked else "")

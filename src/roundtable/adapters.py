@@ -28,8 +28,9 @@ from typing import Any
 CONTRIBUTION_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["messages", "evidence", "proposal", "votes"],
+    "required": ["messages", "evidence", "proposal", "votes", "withdraw"],
     "properties": {
+        "withdraw": {"type": "boolean"},
         "messages": {"type": "array", "items": {"type": "string"}},
         "evidence": {"type": "array", "items": {
             "type": "object", "additionalProperties": False, "required": ["ref", "description"],
@@ -293,7 +294,7 @@ def normalize(result: RunResult) -> dict[str, Any]:
     data = result.structured or extract_json(result.text)
     if not isinstance(data, dict) or not ({"messages", "votes", "proposal", "evidence"} & set(data)):
         return {"messages": [result.text.strip()] if result.text.strip() else [], "evidence": [], "proposal": None,
-                "votes": []}
+                "votes": [], "withdraw": False}
     messages = [m.strip() for m in (data.get("messages") or []) if isinstance(m, str) and m.strip()]
     evidence = [{"ref": str(e.get("ref", "")).strip(), "description": str(e.get("description", "")).strip()}
                 for e in (data.get("evidence") or []) if isinstance(e, dict) and str(e.get("ref", "")).strip()]
@@ -307,4 +308,5 @@ def normalize(result: RunResult) -> dict[str, Any]:
                               "rationale": str(v.get("rationale", "")).strip()})
             except (TypeError, ValueError):
                 continue
-    return {"messages": messages, "evidence": evidence, "proposal": proposal, "votes": votes}
+    return {"messages": messages, "evidence": evidence, "proposal": proposal, "votes": votes,
+            "withdraw": data.get("withdraw") is True}
