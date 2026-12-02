@@ -35,6 +35,12 @@ consensus on the second in about a minute. The page is produced by `roundtable h
 - **Ending** — any seat may post a proposal (a complete resolution). Everyone votes agree/disagree with a
   rationale. A proposal is adopted when every seat agrees with it **and** no other open proposal is still waiting
   for someone's vote. The result goes back to whoever opened the discussion.
+- **Challenge round** — the first time a proposal has every vote, it is not adopted. The room calls one challenge
+  round: each seat must argue against the proposal (the strongest reason it fails, including any earlier attempt of
+  the same kind in the evidence; the best alternative that was skipped; what the goal asked for that is missing)
+  and then vote again. Votes cast before the call do not count. If the attack lands, the text is revised and the
+  revision is adopted in the ordinary way; the round is not repeated. Seats that did not answer are listed in the
+  result under `challenge.unanswered_by`.
 - **More than one proposal** — a proposal stops being open when its author replaces it (superseded), takes it back
   (withdrawn), or votes agree on a later one (yielded). While a proposal with every vote is held because a rival
   has not been voted on by everyone, the room is told to read the rival against it and, if the rival has something
@@ -84,6 +90,7 @@ roundtable run --topic @topic.md --goal @goal.md --rules @rules.md ^
 roundtable list
 roundtable show <discussion-id>        # transcript as text
 roundtable html <discussion-id>        # transcript as a group-chat web page
+roundtable watch [discussion-id]       # live group-chat page on http://127.0.0.1:8765 (default: newest active)
 roundtable resume <discussion-id>      # restart the engine of a discussion left active
 roundtable doctor
 ```
@@ -100,6 +107,7 @@ live `transcript.md` plus the prompt, argv, stdout and stderr of every turn unde
 | `turn_timeout_s` | 1200 | one turn of one seat |
 | `web` | true | seats may search the web |
 | `reconcile` | true | the check before posting described above |
+| `challenge` | true | the challenge round described above |
 | `models` / `efforts` | CLI defaults; gemini `gemini-4-neon-high` | per-seat overrides |
 | `read_dirs` | none | extra readable directories |
 

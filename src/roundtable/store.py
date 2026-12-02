@@ -101,7 +101,7 @@ class Proposal:
     def state(self) -> str:
         return ("withdrawn" if self.withdrawn else "superseded" if self.superseded
                 else "yielded" if self.yielded else "open")
-    votes: dict[str, tuple[str, str]] = field(default_factory=dict)  # seat -> (stance, rationale)
+    votes: dict[str, tuple[str, str, int]] = field(default_factory=dict)  # seat -> (stance, rationale, seq)
 
 
 @dataclass
@@ -109,6 +109,8 @@ class Board:
     evidence: list[dict[str, Any]]
     proposals: list[Proposal]
     messages_by: dict[str, int]
+    last_message: dict[str, int] = field(default_factory=dict)   # seat -> seq of its latest message
+    challenge: tuple[int, int] | None = None                     # (proposal number, seq of the challenge call)
 
 
 class Store:
@@ -215,6 +217,8 @@ class Store:
         evidence: list[dict[str, Any]] = []
         proposals: dict[int, Proposal] = {}
         messages_by: dict[str, int] = {}
+        last_message: dict[str, int] = {}
+        challenge: tuple[int, int] | None = None
         for e in self.events(did, 0, upto_seq):
             if e.kind == "evidence":
                 evidence.append({"id": f"E{e.meta['n']}", "ref": e.meta.get("ref", ""), "description": e.body,
@@ -231,10 +235,13 @@ class Store:
             elif e.kind == "vote":
                 p = proposals.get(e.meta.get("proposal"))
                 if p is not None:
-                    p.votes[e.author] = (e.meta.get("stance", ""), e.body)
+                    p.votes[e.author] = (e.meta.get("stance", ""), e.body, e.seq)
             elif e.kind == "message":
                 messages_by[e.author] = messages_by.get(e.author, 0) + 1
+                last_message[e.author] = e.seq
+            elif e.kind == "system" and "challenge" in e.meta:
+                challenge = (e.meta["challenge"], e.seq)
         ordered = sorted(proposals.values(), key=lambda p: p.n)
         for p in reversed(ordered):  # newest first, so a later proposal's own state is settled before it is used
-            p.yielded = any(q.n > p.n and q.open and q.votes.get(p.author, ("", ""))[0] == "agree" for q in ordered)
-        return Board(evidence, ordered, messages_by)
+            p.yielded = any(q.n > p.n and q.open and q.votes.get(p.author, ("", "", 0))[0] == "agree" for q in ordered)
+        return Board(evidence, ordered, messages_by, last_message, challenge)

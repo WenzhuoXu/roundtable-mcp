@@ -33,6 +33,7 @@ DEFAULTS: dict[str, Any] = {
     "web": True,              # seats may search the web
     "resume": True,           # keep each CLI's own session between turns
     "reconcile": True,        # show a seat what was posted during its turn before its reply goes up
+    "challenge": True,        # before adoption, every seat must attack the unanimous proposal and vote afresh
     "read_dirs": [],          # extra directories the seats may read
     "host_patience_s": 900,   # with a host seat: how long a quiet room waits for it before nudging
 }
@@ -44,6 +45,17 @@ NUDGES = (
     "complete answer should propose one now.",
     "Final call. Vote on every open proposal. If you still disagree, state in one message the exact point of "
     "disagreement and what evidence would settle it. The discussion closes after this round.",
+)
+
+
+CHALLENGE = (
+    "P{n} has every vote. Before it is adopted, each participant attacks it once, in one message: (1) the strongest "
+    "reason this resolution is wrong or will fail. Look in the evidence and the charter for an earlier attempt of the "
+    "same kind and what came of it, and for any number or record that contradicts the resolution. (2) The best "
+    "alternative that was dropped early or never discussed, and the concrete reason P{n} beats it, or does not. "
+    "(3) Anything the goal asks for that P{n} does not deliver. Do the checking this needs; do not answer from what "
+    "the room has already said. Then vote on P{n} again: earlier votes no longer count. Agree only if it survives "
+    "your own attack; otherwise disagree with the exact amendment, or post a revised proposal."
 )
 
 
@@ -88,6 +100,21 @@ def unconsidered(board: Board, seats: list[Seat], winner: Proposal) -> dict[int,
             if missing:
                 out[q.n] = missing
     return out
+
+
+def challenge_owed(board: Board, seats: list[Seat], p: Proposal) -> list[str]:
+    """Seats that have not answered the challenge call on ``p``: an attack message and a fresh vote, both after
+    the call (the author's agreement stays implicit, but it owes the attack too)."""
+    if board.challenge is None or board.challenge[0] != p.n:
+        return []
+    call = board.challenge[1]
+    owed = []
+    for v in (s.name for s in seats if s.state != "dropped"):
+        spoke = board.last_message.get(v, 0) > call
+        voted = v == p.author or (v in p.votes and p.votes[v][2] > call)
+        if not (spoke and voted):
+            owed.append(v)
+    return owed
 
 
 def find_adopted(board: Board, seats: list[Seat]) -> Proposal | None:
@@ -211,10 +238,16 @@ class Engine:
 
             leader = unanimous(board, seats)
             waiting = unconsidered(board, seats, leader) if leader is not None else {}
+            owed = challenge_owed(board, seats, leader) if leader is not None and cfg["challenge"] else []
             if leader is not None and not waiting:
-                self._adopt(did, leader, seats, "all participants agreed")
-                return
-            if leader is not None and (leader.n, tuple(sorted(waiting))) not in held:
+                if cfg["challenge"] and board.challenge is None:
+                    # First time anything could be adopted: call the challenge round instead (once per discussion).
+                    store.append(did, "room", "system", CHALLENGE.format(n=leader.n),
+                                 {"wake": True, "challenge": leader.n})
+                elif not owed:
+                    self._adopt(did, leader, seats, "all participants agreed")
+                    return
+            if leader is not None and waiting and (leader.n, tuple(sorted(waiting))) not in held:
                 # Every seat agrees with one text, but another open proposal has not been looked at by everyone.
                 held.add((leader.n, tuple(sorted(waiting))))
                 authors = {q.n: q.author for q in board.proposals}
@@ -228,7 +261,7 @@ class Engine:
                              f"it.", {"wake": True})
             if time.time() - disc["created_at"] > cfg["max_minutes"] * 60:
                 if leader is not None:
-                    self._adopt(did, leader, seats, "all participants agreed; time limit reached", waiting)
+                    self._adopt(did, leader, seats, "all participants agreed; time limit reached", waiting, owed)
                     return
                 store.append(did, "room", "system", "Time limit reached without an adopted proposal.")
                 store.conclude(did, "unresolved", build_result(store, did, "unresolved", "time limit", None))
@@ -266,7 +299,7 @@ class Engine:
                     store.append(did, "room", "system", NUDGES[nudges], {"wake": True, "nudge": True})
                     nudges += 1
                 elif leader is not None:
-                    self._adopt(did, leader, seats, "all participants agreed; the room went quiet", waiting)
+                    self._adopt(did, leader, seats, "all participants agreed; the room went quiet", waiting, owed)
                     return
                 else:
                     store.append(did, "room", "system", "The room stayed quiet; closing without consensus.")
@@ -276,15 +309,20 @@ class Engine:
             await asyncio.sleep(1.0)
 
     def _adopt(self, did: str, p: Proposal, seats: list[Seat], reason: str,
-               waiting: dict[int, list[str]] | None = None) -> None:
+               waiting: dict[int, list[str]] | None = None, owed: list[str] | None = None) -> None:
         store = self.store
         status = "consensus" if all(s.state != "dropped" for s in seats) else "partial_consensus"
         note = ""
         if waiting:
             note = " Not everyone voted on " + ", ".join(
                 f"P{n} ({', '.join(who)} did not)" for n, who in sorted(waiting.items())) + "."
+        if owed:
+            note += f" The challenge round was not answered by {', '.join(owed)}."
         store.append(did, "room", "system", f"P{p.n} adopted: every participant agrees.{note}")
         result = build_result(store, did, status, reason, p)
+        board = store.board(did)
+        if board.challenge is not None:
+            result["challenge"] = {"called_on": f"P{board.challenge[0]}", "unanswered_by": owed or []}
         if waiting:
             result["unconsidered_proposals"] = {f"P{n}": who for n, who in sorted(waiting.items())}
         store.conclude(did, status, result)

@@ -62,16 +62,18 @@ def _guard(fn):
     "models / efforts: optional per-seat overrides keyed by seat name (claude, gpt, gemini), e.g. "
     "{'gemini': 'gemini-4-neon-high'} / {'gpt': 'high'}. Limits: max_minutes for the whole discussion, max_turns per "
     "seat, turn_timeout_s for one turn. reconcile (default true): when others post during a seat's turn, the seat "
-    "sees those posts next to its draft and may revise once before it is posted. Returns the discussion id."))
+    "sees those posts next to its draft and may revise once before it is posted. challenge (default true): the "
+    "first time a proposal has every vote, each seat must argue against it and vote afresh before it can be "
+    "adopted. Returns the discussion id."))
 async def open_discussion(topic: str, goal: str, rules: str = "", evidence: list[dict[str, str]] | None = None,
                           workdir: str | None = None, read_dirs: list[str] | None = None,
                           claude_seat: str = "headless", models: dict[str, str] | None = None,
                           efforts: dict[str, str] | None = None, max_minutes: int = 60, max_turns: int = 8,
                           turn_timeout_s: int = 1200, web: bool = True,
-                          reconcile: bool = True) -> dict[str, Any]:
+                          reconcile: bool = True, challenge: bool = True) -> dict[str, Any]:
     return _guard(lambda: svc().open(topic, goal, rules, evidence, workdir, read_dirs, claude_seat, models, efforts,
                                      max_minutes=max_minutes, max_turns=max_turns,
-                                     turn_timeout_s=turn_timeout_s, web=web, reconcile=reconcile))
+                                     turn_timeout_s=turn_timeout_s, web=web, reconcile=reconcile, challenge=challenge))
 
 
 @mcp.tool(description=(

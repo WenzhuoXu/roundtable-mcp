@@ -49,6 +49,10 @@ code { font: 0.86em var(--font-mono); background: var(--chip); padding: 1px 5px;
 .seat { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--line);
   border-radius: 999px; padding: 4px 12px 4px 4px; font-size: 13px; }
 .seat small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.busy { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--agree); vertical-align: middle;
+  animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .busy { animation: none; } }
 .avatar { width: 30px; height: 30px; flex: none; border-radius: 50%; display: grid; place-items: center;
   font: 600 13px/1 var(--font-display); color: var(--surface); background: var(--who, var(--room)); }
 .seat .avatar { width: 24px; height: 24px; font-size: 11px; }
@@ -97,6 +101,7 @@ code { font: 0.86em var(--font-mono); background: var(--chip); padding: 1px 5px;
   <div class="top">
     <h1 id="title"></h1>
     <div class="meta" id="meta"></div>
+    <div class="meta" id="live" hidden></div>
   </div>
   <dl class="charter" id="charter"></dl>
   <div class="seats" id="seats"></div>
@@ -107,8 +112,7 @@ code { font: 0.86em var(--font-mono); background: var(--chip); padding: 1px 5px;
 
 <script type="application/json" id="data">__DATA__</script>
 <script>
-(function () {
-  const D = JSON.parse(document.getElementById("data").textContent);
+function render(D) {
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const inline = s => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
   const LIST = /^\s*(?:[-*•]|\d+[.)])\s+/;
@@ -150,7 +154,8 @@ code { font: 0.86em var(--font-mono); background: var(--chip); padding: 1px 5px;
       .map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("");
   document.getElementById("seats").innerHTML = D.seats.map(s =>
     `<span class="seat">${avatar(s.name)}<b>${esc(s.name)}</b><small>${esc(s.model || s.adapter)} · ` +
-    `${s.turns} turn${s.turns === 1 ? "" : "s"}${s.state === "dropped" ? " · left" : ""}</small></span>`).join("");
+    `${s.turns} turn${s.turns === 1 ? "" : "s"}${s.state === "dropped" ? " · left" : ""}</small>` +
+    `${D.status === "active" && s.state === "running" ? '<i class="busy" title="working"></i>' : ""}</span>`).join("");
 
   // group consecutive events of one author posted together into one turn
   const turns = [];
@@ -184,7 +189,12 @@ code { font: 0.86em var(--font-mono); background: var(--chip); padding: 1px 5px;
   document.getElementById("thread").innerHTML = turns.map(t => t.system
     ? `<div class="room"><span>${clock(t.ts)} · ${inline(t.items[0].body)}</span></div>`
     : `<div class="turn" style="--who:${color(t.author)}">${avatar(t.author)}<div class="turn-body">` +
-      `<div class="who"><b>${esc(t.author)}</b><time>${clock(t.ts)}</time></div>${t.items.map(item).join("")}</div></div>`).join("");
+      `<div class="who"><b>${esc(t.author)}</b><time>${clock(t.ts)}</time></div>${t.items.map(item).join("")}</div></div>`).join("") +
+    (() => {
+      const busy = D.status === "active" ? D.seats.filter(s => s.state === "running").map(s => s.name) : [];
+      return busy.length ? `<div class="room"><span><i class="busy"></i> ${esc(busy.join(", "))} ${busy.length === 1 ? "is" : "are"} working</span></div>` : "";
+    })();
+  document.getElementById("result").innerHTML = "";
 
   const R = D.result;
   if (R) {
@@ -198,5 +208,29 @@ code { font: 0.86em var(--font-mono); background: var(--chip); padding: 1px 5px;
       (R.resolution ? `<div class="text">${md(R.resolution)}</div>` : open) +
       (rows ? `<div class="scroll"><table>${rows}</table></div>` : "") + `</div>`;
   }
-})();
+}
+
+let DATA = JSON.parse(document.getElementById("data").textContent);
+render(DATA);
+if (window.ROUNDTABLE_LIVE) {
+  // Served by `roundtable watch`: poll the discussion and redraw when it changes.
+  const live = document.getElementById("live");
+  live.hidden = false;
+  let signature = "";
+  const tick = async () => {
+    try {
+      const next = await (await fetch("data.json?id=" + encodeURIComponent(DATA.id), { cache: "no-store" })).json();
+      const sig = next.events.length + next.status + next.seats.map(s => s.state + s.turns).join();
+      if (sig !== signature) {
+        const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 240;
+        const grew = next.events.length > DATA.events.length;
+        signature = sig; DATA = next; render(DATA);
+        if (atBottom && grew) window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "smooth" });
+      }
+      live.textContent = DATA.status === "active" ? "live · updated " + new Date().toLocaleTimeString() : "ended";
+    } catch (e) { live.textContent = "live view lost its connection; retrying"; }
+    if (DATA.status === "active") setTimeout(tick, 2000);
+  };
+  tick();
+}
 </script>

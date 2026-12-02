@@ -59,6 +59,7 @@ async def run_discussion(script: Script, **limits):
     adapters.RUNNERS.update(claude=script.runner("claude"), codex=script.runner("gpt"), agy=script.runner("gemini"))
     adapters.find_executable = lambda adapter: "fake"
     service = Service()
+    limits.setdefault("challenge", False)   # the challenge round has its own tests below
     did = service.open("topic", "goal", "rules", max_minutes=1, **limits)["discussion_id"]
     for _ in range(600):
         if service.store.discussion(did)["status"] != ACTIVE:
@@ -177,6 +178,63 @@ def test_author_can_withdraw_and_an_unread_rival_is_reported_if_the_room_closes(
     result = service.store.discussion(did)["result"]
     assert result["adopted_proposal"] == "P1", result
     assert result["unconsidered_proposals"] == {"P2": ["claude", "gpt"]}, result
+
+
+def _challenge_plan(claude_turn3, gpt_later=()):
+    agree2 = (0.1, reply([], votes=[vote(2, "agree")]))
+    return {
+        "gpt": [(0.05, reply(["g1"])), (0.1, reply([], proposal="Do X.")),
+                (0.1, reply(["attack: an earlier run of this kind was flat; X differs in the reward, so it stands"])),
+                *gpt_later],
+        "claude": [(0.05, reply(["c1"])), (0.6, reply([], votes=[vote(1, "agree")])), claude_turn3,
+                   agree2, agree2, agree2],
+        "gemini": [(0.05, reply(["m1"])), (0.6, reply([], votes=[vote(1, "agree")])),
+                   (0.1, reply(["attack: the skipped alternative Z is weaker because ..."], votes=[vote(1, "agree")])),
+                   agree2, agree2, agree2]}
+
+
+def test_unanimous_proposal_is_attacked_before_adoption():
+    script = Script(plan=_challenge_plan(
+        (0.1, reply(["attack: nothing in the evidence contradicts X"], votes=[vote(1, "agree")]))))
+    service, did = asyncio.run(run_discussion(script, challenge=True))
+    events = service.store.events(did)
+    result = service.store.discussion(did)["result"]
+    calls = [e for e in events if e.meta.get("challenge")]
+    assert len(calls) == 1 and "attacks it once" in calls[0].body
+    assert result["adopted_proposal"] == "P1" and result["challenge"] == {"called_on": "P1", "unanswered_by": []}
+    adopted_at = next(e.seq for e in events if e.kind == "system" and "adopted: every" in e.body)
+    assert not [e for e in events if e.kind == "system" and "still needs a vote" in e.body], "no rival, no hold notice"
+    attacks = [e.seq for e in events if e.kind == "message" and e.body.startswith("attack")]
+    assert len(attacks) == 3 and calls[0].seq < min(attacks) and max(attacks) < adopted_at
+    # the agree votes cast before the call did not count: each non-author voted again after it
+    fresh = {e.author for e in events if e.kind == "vote" and e.seq > calls[0].seq and e.meta["stance"] == "agree"}
+    assert fresh == {"claude", "gemini"}
+    owing = [p for s_, kind, p in script.calls if kind == "turn" and "you have not answered it yet" in p]
+    assert owing, "a seat that owes the challenge is told so in its prompt"
+
+
+def test_an_attack_that_lands_reopens_the_text_and_is_not_repeated():
+    script = Script(plan=_challenge_plan(
+        (0.1, reply(["attack: X repeats an earlier attempt that measured flat"],
+                    votes=[vote(1, "disagree", "change the reward")])),
+        gpt_later=[(0.1, reply(["revised"], proposal="Do X with a different reward."))]))
+    service, did = asyncio.run(run_discussion(script, challenge=True, max_turns=8))
+    events = service.store.events(did)
+    result = service.store.discussion(did)["result"]
+    assert result["adopted_proposal"] == "P2", result
+    assert result["challenge"] == {"called_on": "P1", "unanswered_by": []}
+    assert len([e for e in events if e.meta.get("challenge")]) == 1, "one challenge round per discussion"
+
+
+def test_unanswered_challenge_is_reported():
+    script = Script(plan={
+        "gpt": [(0.05, reply(["g1"])), (0.1, reply([], proposal="Do X."))],
+        "claude": [(0.05, reply(["c1"])), (0.6, reply([], votes=[vote(1, "agree")]))],
+        "gemini": [(0.05, reply(["m1"])), (0.6, reply([], votes=[vote(1, "agree")]))]})
+    service, did = asyncio.run(run_discussion(script, challenge=True))
+    result = service.store.discussion(did)["result"]
+    assert result["adopted_proposal"] == "P1"
+    assert result["challenge"] == {"called_on": "P1", "unanswered_by": ["claude", "gpt", "gemini"]}, result
 
 
 if __name__ == "__main__":

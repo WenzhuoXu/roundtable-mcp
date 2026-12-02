@@ -33,7 +33,7 @@ async def _run(args: argparse.Namespace) -> int:
                           args.workdir, args.read_dir, "none" if args.no_claude else "headless",
                           _pairs(args.model), _pairs(args.effort), max_minutes=args.max_minutes,
                           max_turns=args.max_turns, web=not args.no_web,
-                          reconcile=not args.no_reconcile)
+                          reconcile=not args.no_reconcile, challenge=not args.no_challenge)
     did = opened["discussion_id"]
     print(f"discussion {did}\ntranscript {opened['transcript']}\n", flush=True)
     return await _follow(service, did, 0)
@@ -86,6 +86,9 @@ def main(argv: list[str] | None = None) -> None:
     html.add_argument("-o", "--output", help="default: <home>/discussions/<id>/chat.html")
     html.add_argument("--title")
     html.add_argument("--fragment", action="store_true", help="omit the <html> skeleton")
+    watch = sub.add_parser("watch", help="serve a live group-chat page of a discussion on localhost")
+    watch.add_argument("discussion_id", nargs="?", help="default: the newest active discussion")
+    watch.add_argument("--port", type=int, default=8765)
     run = sub.add_parser("run", help="open a discussion and follow it to its end")
     run.add_argument("--topic", required=True, help="text, or @file")
     run.add_argument("--goal", required=True, help="text, or @file")
@@ -99,6 +102,7 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument("--max-turns", type=int, default=8)
     run.add_argument("--no-web", action="store_true")
     run.add_argument("--no-reconcile", action="store_true", help="post each reply as drafted, without the check")
+    run.add_argument("--no-challenge", action="store_true", help="adopt without the challenge round")
     run.add_argument("--no-claude", action="store_true", help="gpt and gemini only")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -119,6 +123,9 @@ def main(argv: list[str] | None = None) -> None:
         out = Path(args.output) if args.output else discussion_dir(args.discussion_id) / "chat.html"
         out.write_text(render(Store(), args.discussion_id, args.title, args.fragment), encoding="utf-8")
         print(out)
+    elif args.cmd == "watch":
+        from .watch import serve
+        serve(args.discussion_id, args.port)
     elif args.cmd == "run":
         sys.exit(asyncio.run(_run(args)))
     elif args.cmd == "resume":

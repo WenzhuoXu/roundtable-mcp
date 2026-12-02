@@ -38,6 +38,9 @@ How the discussion ends
 - Vote "agree" only if you have checked the proposal's factual claims and would put your name to the text exactly
   as written. Agreement to be agreeable is a failure of your role. If you want any change, vote "disagree" and state
   the exact amendment, or post a revised proposal that merges the valid objections.
+- The first time a proposal has every vote, the room calls one challenge round before adopting it: each participant
+  must argue against it (why it fails, what better alternative was skipped, what the goal asked for that is missing)
+  and then vote afresh. Treat it as real work: agreement that has never been attacked is worth little.
 - If, after real engagement, a disagreement cannot be closed, say precisely what it is and what evidence would
   settle it. An honest unresolved outcome is better than a false consensus.
 
@@ -138,6 +141,17 @@ def build_prompt(discussion: dict[str, Any], seat: Seat, seats: list[Seat], boar
             tail = ("This is your opening statement, written independently of the other participants (they are "
                     "writing theirs now). Give your position and the evidence for it, and leave \"proposal\" null. "
                     + tail)
+    if board.challenge is not None and draft is None:
+        n, call = board.challenge
+        target = next((p for p in board.proposals if p.n == n and p.open), None)
+        if target is not None:
+            spoke = board.last_message.get(seat.name, 0) > call
+            voted = seat.name == target.author or (seat.name in target.votes and target.votes[seat.name][2] > call)
+            if not (spoke and voted):
+                tail = (f"The room has called the challenge round on P{n} and you have not answered it yet: post "
+                        f"your attack on P{n} as the room's message asks"
+                        + ("" if seat.name == target.author else f", and vote on P{n} again (your earlier vote no "
+                                                                 "longer counts)") + ". " + tail)
     if open_unvoted:
         tail = (f"Open proposals you have not voted on: {', '.join('P%d' % n for n in open_unvoted)}. "
                 "Vote on each (or post a revised proposal). " + tail)
